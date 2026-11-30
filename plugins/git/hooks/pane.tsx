@@ -17,7 +17,7 @@ const REFRESH_MS = 15000
 const PR_TTL_MS = 60000
 
 const repos = atom({ plugin: 'git', key: 'repos' } as const, [] as GitRepo[], {
-  shape: 'repos-3',
+  shape: 'repos-4',
 })
 const busy = atom({ plugin: 'git', key: 'busy' } as const, '')
 const problem = atom({ plugin: 'git', key: 'problem' } as const, '')
@@ -72,13 +72,15 @@ ${branch}`
   let pr: GitPr | null = null
   try {
     const run = await $.process.run(
-      ['gh', 'pr', 'list', '--head', branch, '--state', 'all', '--limit', '1', '--json', 'number,url,state'],
+      ['gh', 'pr', 'list', '--head', branch, '--state', 'all', '--limit', '1', '--json', 'number,url,state,headRefOid'],
       { cwd: path, timeoutMs: 15000 },
     )
     if (run.exitCode === 0) {
-      const found = (JSON.parse(run.stdout) as { number: number; url: string; state: string }[])[0]
+      const found = (
+        JSON.parse(run.stdout) as { number: number; url: string; state: string; headRefOid: string }[]
+      )[0]
       if (found !== undefined) {
-        pr = { number: found.number, url: found.url, state: found.state.toLowerCase() }
+        pr = { number: found.number, url: found.url, state: found.state.toLowerCase(), head: found.headRefOid }
       }
     }
   } catch {
@@ -154,6 +156,15 @@ async function readRepo($: $, path: string, arg: string, name: string, tracked?:
     onWorkBranch ? branchPr($, path, branch) : Promise.resolve(null),
   ])
 
+  // A merged PR published the commits up to its head. Only those added
+  // since count as to publish; with its head unknown here, assume all did.
+  const total = ahead.isOk ? Number(ahead.out) || 0 : 0
+  let unpublished = total
+  if (pr !== null && pr.state === 'merged') {
+    const since = await git($, ['rev-list', '--count', `${pr.head}..HEAD`], path)
+    unpublished = since.isOk ? Math.min(total, Number(since.out) || 0) : 0
+  }
+
   const warnings: string[] = []
   for (const sub of pointers) {
     const warning = await pointerWarning($, path, sub)
@@ -171,7 +182,8 @@ async function readRepo($: $, path: string, arg: string, name: string, tracked?:
     changed: lines.length,
     staged,
     isPointerOnly: lines.length > 0 && pointers.length === lines.length,
-    ahead: ahead.isOk ? Number(ahead.out) || 0 : 0,
+    ahead: unpublished,
+    published: total - unpublished,
     isParked: park.isOk && park.out !== '',
     splitFrom: from.isOk && from.out !== '' ? from.out : null,
     pr,
@@ -251,6 +263,9 @@ function summary(repo: GitRepo) {
   const parts: string[] = []
   if (repo.changed > 0) {
     parts.push(`${repo.changed} changed${repo.isPointerOnly ? ' (pointer only)' : ''}`)
+  }
+  if (repo.published > 0) {
+    parts.push(`${repo.published} published`)
   }
   if (repo.ahead > 0) {
     parts.push(`${repo.ahead} to publish`)
