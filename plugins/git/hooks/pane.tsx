@@ -1,6 +1,7 @@
 // The git pane: one line per repo (the session's repo and its submodules) with
-// buttons that run the /git: commands, a row of commands for the whole
-// session, and a desktop right-click menu row that opens or closes the pane.
+// buttons that run the /git: commands (a ⋯ button shows the less used ones on
+// a line of their own), a row of commands for the whole session, and a desktop
+// right-click menu row that opens or closes the pane.
 // Every button runs a /git: command as if typed, so the command's own rules
 // and judgement apply; git itself only feeds the display.
 
@@ -16,10 +17,12 @@ const REFRESH_MS = 15000
 const PR_TTL_MS = 60000
 
 const repos = atom({ plugin: 'git', key: 'repos' } as const, [] as GitRepo[], {
-  shape: 'repos-2',
+  shape: 'repos-3',
 })
 const busy = atom({ plugin: 'git', key: 'busy' } as const, '')
 const problem = atom({ plugin: 'git', key: 'problem' } as const, '')
+// The paths of the repos whose ⋯ line is open.
+const expanded = atom({ plugin: 'git', key: 'expanded' } as const, [] as string[])
 
 type $ = EngineInterface
 
@@ -132,6 +135,10 @@ async function readRepo($: $, path: string, arg: string, name: string, tracked?:
     .map(line => line.split(' '))
     .filter(fields => fields[0] === '1' && (fields[2] ?? '').startsWith('S'))
     .map(fields => fields.slice(8).join(' '))
+  // Ordinary (1) and renamed (2) entries with a change in the index column.
+  const staged = lines
+    .map(line => line.split(' '))
+    .filter(fields => (fields[0] === '1' || fields[0] === '2') && !(fields[1] ?? '.').startsWith('.')).length
 
   const onWorkBranch = branch !== null && branch !== defaultBranch
   const [ahead, park, from, pr] = await Promise.all([
@@ -162,6 +169,7 @@ async function readRepo($: $, path: string, arg: string, name: string, tracked?:
     branch,
     defaultBranch,
     changed: lines.length,
+    staged,
     isPointerOnly: lines.length > 0 && pointers.length === lines.length,
     ahead: ahead.isOk ? Number(ahead.out) || 0 : 0,
     isParked: park.isOk && park.out !== '',
@@ -264,6 +272,10 @@ function unavailable(repo: GitRepo, command: string): string | undefined {
       return hasChanges ? undefined : 'nothing to stage'
     case 'git:commit':
       return hasChanges ? undefined : 'nothing to commit'
+    case 'git:commit-staged':
+      return repo.staged > 0 ? undefined : 'nothing staged'
+    case 'git:publish-committed':
+      return onWorkBranch && repo.ahead > 0 ? undefined : 'no commits to publish'
     case 'git:publish':
       return hasChanges || (onWorkBranch && repo.ahead > 0) ? undefined : 'nothing to publish'
     case 'git:split-commits':
@@ -281,16 +293,17 @@ function unavailable(repo: GitRepo, command: string): string | undefined {
   }
 }
 
-// Commands with no per-repo button, in a row of their own under the repos.
-// Each runs for the session as a whole, so the command picks the repo.
-const EXTRA: readonly (readonly [string, string])[] = [
+// Per-repo commands behind the ⋯ button, on a line under the main buttons.
+const MORE: readonly (readonly [string, string])[] = [
+  ['git:stage', 'Stage'],
   ['git:commit-staged', 'Commit staged'],
   ['git:publish-committed', 'Publish committed'],
-  ['git:prune', 'Prune merged branches'],
 ]
 
+// Commands for the session as a whole, in a row of their own under the repos.
+const OTHER: readonly (readonly [string, string])[] = [['git:prune', 'Prune merged branches']]
+
 const MAIN: readonly (readonly [string, string])[] = [
-  ['git:stage', 'Stage'],
   ['git:commit', 'Commit'],
   ['git:publish', 'Publish'],
   ['git:merged', 'Merged'],
@@ -337,9 +350,10 @@ export const register: Register = on => {
     const running = await read($, busy)
     const issue = await read($, problem)
     const v = await loadVersion($)
+    const open = await read($, expanded)
 
-    const buttons = (repo: GitRepo) =>
-      MAIN.map(([command, label]) => {
+    const buttons = (repo: GitRepo, set: typeof MAIN) =>
+      set.map(([command, label]) => {
         const why = unavailable(repo, command)
 
         return (
@@ -377,14 +391,30 @@ export const register: Register = on => {
               <Text color="warning">{warning}</Text>
             ))}
             <Box flexDirection="row" flexWrap="wrap" gap={1} marginTop="sm">
-              {buttons(repo)}
+              {buttons(repo, MAIN)}
+              <Button
+                key={`${repo.path}:more`}
+                dimColor={!open.includes(repo.path)}
+                onPress={() =>
+                  update($, expanded, paths =>
+                    paths.includes(repo.path) ? paths.filter(path => path !== repo.path) : [...paths, repo.path],
+                  )
+                }
+              >
+                ⋯
+              </Button>
             </Box>
+            {open.includes(repo.path) && (
+              <Box flexDirection="row" flexWrap="wrap" gap={1} marginTop="sm">
+                {buttons(repo, MORE)}
+              </Box>
+            )}
           </Box>
         ))}
         <Box flexDirection="column">
           <Text bold>Other commands</Text>
           <Box flexDirection="row" flexWrap="wrap" gap={1} marginTop="sm">
-            {EXTRA.map(([command, label]) => (
+            {OTHER.map(([command, label]) => (
               <Button key={command} onPress={() => runCommand($, command, '')}>
                 {label}
               </Button>
@@ -392,7 +422,7 @@ export const register: Register = on => {
           </Box>
         </Box>
         {running !== '' && <Text dimColor>Running {running}</Text>}
-        {v !== undefined && <Text dimColor>git v{v}</Text>}
+        {v !== undefined && <Text dimColor>Git tools v{v}</Text>}
       </Box>
     )
   })

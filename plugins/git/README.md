@@ -58,8 +58,8 @@ Stashed edits are kept in the stash as `git: stashed from <branch>`, so `git sta
 
 - **Status line for each repository**, with the branch name (or `detached`), how many files have changed, whether the only change is a submodule pointer, and how many commits are still to publish. A split branch is tagged `split from <branch>`. Underneath, a work branch with a PR gets a link to it and the PR's state (open, merged or closed).
 - **Warning** for a submodule pointer whose commit isn't on that submodule's default branch, naming the branch it is on instead. A submodule's default branch is the one `.gitmodules` tracks (`branch = …`), or else the remote's default branch as pointed to by `origin/HEAD`.
-- **Buttons** for Stage, Commit, Publish, Merged, Split and Resume split. Ones that don't apply are greyed out, and pressing the button will explain why. On a branch with parked edits, only the Resume split button applies.
-- **Other commands**, a row under the repos with Commit staged, Publish committed and Prune merged branches. These run for the session as a whole, so the command chooses the repo itself (asking if more than one applies).
+- **Buttons** for Commit, Publish, Merged, Split and Resume split, then a **⋯** button that shows a second line with Stage, Commit staged and Publish committed (press it again to hide them). Ones that don't apply are greyed out, and pressing the button will explain why. On a branch with parked edits, only the Resume split button applies.
+- **Other commands**, a row under the repos with Prune merged branches. It runs for the session as a whole, so the command chooses the repo itself (asking if more than one applies).
 
 Each button runs its `/git:` command as if you'd typed it into the prompt; the per-repo buttons name that repo. The pane refreshes after every turn and every 15 seconds while it is shown.
 

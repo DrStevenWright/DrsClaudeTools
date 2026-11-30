@@ -19,6 +19,8 @@ export type GitRepo = {
   defaultBranch: string
   /** Files with changes (staged, unstaged or untracked). */
   changed: number
+  /** Files with changes in the index. */
+  staged: number
   /** True when every change is a submodule pointer. */
   isPointerOnly: boolean
   /** Commits on the branch that aren't on origin/<default>. */
@@ -38,6 +40,7 @@ declare module 'claude-code' {
       repos: Shaped<GitRepo[]>
       busy: string
       problem: string
+      expanded: string[]
     }
   }
 }
