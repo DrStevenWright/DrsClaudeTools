@@ -29,9 +29,10 @@ Running a command is the user's explicit request to stage, commit, push or delet
 
 1. Read `${CLAUDE_PLUGIN_ROOT}/shared/defaults.md`.
 2. Read `<R>/CLAUDE.md`, if it exists. If it links a git workflow document (link text or file name mentions git workflow, e.g. `Docs/GitWorkflow.md`), read that file, resolving the link relative to `CLAUDE.md`.
-3. The repo's rules override the defaults where they differ and add to them otherwise. Your global CLAUDE.md preferences apply on top, and the user's hint applies on top of everything.
-4. If no workflow document was found, add `· no workflow rules, using defaults` to the report line.
-5. Note any project-level rules that change these steps: how to choose a target, checks to run before committing or publishing, extra PR sections, a different base branch, a different staging rule.
+3. If a workflow document says it follows or builds on another git workflow document and links it (e.g. a shared `Docs/Conventions/GitWorkflow.md`), read that one too, resolving the link relative to the document that contains it. Follow such links up to three levels deep, and never read a file twice. Each document overrides the one it builds on where they differ, and adds to it otherwise.
+4. The repo's rules override the defaults where they differ and add to them otherwise. Your global CLAUDE.md preferences apply on top, and the user's hint applies on top of everything.
+5. If no workflow document was found, add `· no workflow rules, using defaults` to the report line.
+6. Note any project-level rules that change these steps: how to choose a target, checks to run before committing or publishing, extra PR sections, a different base branch, a different staging rule.
 
 ## 4. Find the default branch and remote
 
@@ -61,7 +62,7 @@ Only `commit`, `commit-staged` and `publish` create branches. Check the current 
 
 1. Run any checks the repo's rules list for before committing. If one fails, stop and show its output.
 2. Read what's being committed: `git -C "<R>" diff --cached --stat` and `git -C "<R>" diff --cached`.
-3. Write the message by the rules: subject, an optional body, then the attribution lines from this session's instructions.
+3. Write the message by the rules: subject, an optional body, then the attribution lines from this session's instructions, unless the rules say to leave attribution out.
 4. Commit with a heredoc, so the message is passed exactly:
    ```
    git -C "<R>" commit -F - <<'EOF'

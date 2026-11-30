@@ -77,6 +77,9 @@ A repository can add its own rules by linking a git workflow document from its `
 - checks to run before committing or publishing
 - extra PR description sections
 - custom base branches or staging rules
+- that attribution lines are to be left out of commits and PRs
+
+Workflow documents can be layered. A repo's document can say that it follows a shared one and link it, for example ``Follows [`Conventions/GitWorkflow.md`](Conventions/GitWorkflow.md), and adds:``. The commands then read the shared document first and apply the repo's on top, following such links up to three levels deep.
 
 ## Prerequisites
 
