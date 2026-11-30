@@ -6,6 +6,8 @@ export type GitPr = {
   url: string
   /** `open`, `merged` or `closed`. */
   state: string
+  /** The commit the PR's branch pointed at on GitHub (its last pushed commit). */
+  head: string
 }
 
 export type GitRepo = {
@@ -23,8 +25,10 @@ export type GitRepo = {
   staged: number
   /** True when every change is a submodule pointer. */
   isPointerOnly: boolean
-  /** Commits on the branch that aren't on origin/<default>. */
+  /** Commits on the branch that aren't on origin/<default> and that no merged PR carried. */
   ahead: number
+  /** Commits on the branch that its merged PR carried (a squash merge leaves them off origin/<default>). */
+  published: number
   /** The branch has edits parked by /git:split-commits. */
   isParked: boolean
   /** The branch a split branch came from; null otherwise. */
