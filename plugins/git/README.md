@@ -1,4 +1,4 @@
-# git
+# git (Git Tools)
 
 Claude Code allows us to do so much more, which usually entails working on several things at the same time, often across multiple Git repositories. As a result, it can become difficult to keep on top of what changes are where and in what state, and what sequence of Git commands you need to run. Mistakes are inevitable.
 
@@ -6,11 +6,11 @@ The DRS git plugin seeks to alleviate some of that pain, by applying a little AI
 
 This plugin contains a set of AI-assisted slash commands for some common Git operations, accessible via prompt or a dedicated Git tools GUI.
 
-![The Git tools pane, showing a host repo and two submodules, each with its branch, changes and buttons](docs/git-tools-pane.png)
+![The Git tools pane, showing a host repo and two submodules, each with its branch, changes and a row of buttons ending in ⋯](docs/git-tools-pane.png)
 
 ## Commands
 
-> **The `git:` prefix is optional** unless another plugin, skill or project command uses the same name for a command. For example, `/stage` runs `/git:stage` if nothing else is called `stage`. Use the full name to be sure, and when the typeahead lists more than one match. The pane always uses the full name.
+> **The `git:` prefix is optional** unless another plugin, skill or project command uses the same name for a command. For example, `/stage` runs `/git:stage` if nothing else is called `stage`. Use the full name to be sure, or when the typeahead lists more than one match. (The Git tools pane always uses the full command name.)
 
 The following commands obey the target repo's own workflow rules, on top of a set of generic defaults.
 
@@ -60,6 +60,8 @@ Stashed edits are kept in the stash as `git: stashed from <branch>`, so `git sta
 - **Warning** for a submodule pointer whose commit isn't on that submodule's default branch, naming the branch it is on instead. A submodule's default branch is the one `.gitmodules` tracks (`branch = …`), or else the remote's default branch as pointed to by `origin/HEAD`.
 - **Buttons** for Commit, Publish, Merged, Split and Resume split, then a **⋯** button that shows a second line with Stage, Commit staged and Publish committed (press it again to hide them). Ones that don't apply are greyed out, and pressing the button will explain why. On a branch with parked edits, only the Resume split button applies.
 - **Other commands**, a row under the repos with Prune merged branches. It runs for the session as a whole, so the command chooses the repo itself (asking if more than one applies).
+
+<img src="docs/git-tools-more.png" width="519" alt="A repo row with its ⋯ line open, showing Stage, Commit staged and Publish committed, above the Other commands row with Prune merged branches">
 
 Each button runs its `/git:` command as if you'd typed it into the prompt; the per-repo buttons name that repo. The pane refreshes after every turn and every 15 seconds while it is shown.
 
