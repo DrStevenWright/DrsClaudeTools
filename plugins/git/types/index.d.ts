@@ -13,7 +13,7 @@ export type GitPr = {
 export type GitRepo = {
   /** The repo's top-level path, as git prints it. */
   path: string
-  /** The repo argument the pane passes to the /git: commands. */
+  /** The repo argument the pane passes to the /git: commands: its absolute path. */
   arg: string
   name: string
   /** The current branch; null for a detached HEAD. */

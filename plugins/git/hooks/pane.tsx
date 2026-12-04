@@ -201,15 +201,15 @@ async function refresh($: $): Promise<void> {
   }
   isRefreshing = true
   try {
-    const top = await git($, ['rev-parse', '--show-toplevel'])
+    // The session's project root, not its current directory: a `cd` (Claude's
+    // own included) moves the current directory, and with it the repo git finds.
+    const top = await git($, ['rev-parse', '--show-toplevel'], await $.session.root())
     if (!top.isOk) {
       await update($, repos, () => [])
       await update($, problem, () => "This session isn't in a git repo.")
       return
     }
     const root = top.out
-    // Relative repo arguments only work when the session runs at the root.
-    const atRoot = (await git($, ['rev-parse', '--show-prefix'])).out === ''
     const subs = (await git($, ['submodule', 'status', '--recursive'], root)).out
       .split('\n')
       .filter(line => line !== '' && !line.startsWith('-'))
@@ -217,12 +217,14 @@ async function refresh($: $): Promise<void> {
       .filter(sub => sub !== '')
 
     const list = await Promise.all([
-      readRepo($, root, atRoot ? '.' : root, lastSegment(root)),
+      // Each button names its repo by absolute path: `.` or a relative path is
+      // read against Claude's shell directory, which a `cd` can move.
+      readRepo($, root, root, lastSegment(root)),
       ...subs.map(async sub =>
         readRepo(
           $,
           `${root}/${sub}`,
-          atRoot ? sub : `${root}/${sub}`,
+          `${root}/${sub}`,
           lastSegment(sub),
           await trackedBranch($, root, sub),
         ),
