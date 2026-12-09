@@ -36,6 +36,14 @@ export type GitRepo = {
   /** The newest PR from the branch, in any state; null on the default branch or with none. */
   pr: GitPr | null
   warnings: string[]
+  /** The checked-out commit. */
+  commit: string
+  /** The origin URL, lower case and without `.git`; empty with no origin. */
+  remote: string
+  /** For a checkout of a remote that has another row too, the repo that pins it; null otherwise. */
+  pinnedBy: string | null
+  /** Paths, relative to the session's repo, of other checkouts of the same remote that match this one exactly. */
+  alsoAt: string[]
 }
 
 declare module 'claude-code' {
