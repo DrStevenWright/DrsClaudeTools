@@ -17,7 +17,7 @@ const REFRESH_MS = 15000
 const PR_TTL_MS = 60000
 
 const repos = atom({ plugin: 'git', key: 'repos' } as const, [] as GitRepo[], {
-  shape: 'repos-4',
+  shape: 'repos-5',
 })
 const busy = atom({ plugin: 'git', key: 'busy' } as const, '')
 const problem = atom({ plugin: 'git', key: 'problem' } as const, '')
@@ -125,10 +125,12 @@ async function trackedBranch($: $, root: string, sub: string) {
 }
 
 async function readRepo($: $, path: string, arg: string, name: string, tracked?: string): Promise<GitRepo> {
-  const [head, defaultBranch, status] = await Promise.all([
+  const [head, defaultBranch, status, sha, remote] = await Promise.all([
     git($, ['symbolic-ref', '--short', '-q', 'HEAD'], path),
     defaultBranchOf($, path, tracked),
     git($, ['status', '--porcelain=v2', '--ignore-submodules=dirty'], path),
+    git($, ['rev-parse', 'HEAD'], path),
+    git($, ['remote', 'get-url', 'origin'], path),
   ])
   const branch = head.isOk && head.out !== '' ? head.out : null
   const lines = status.out.split('\n').filter(line => line !== '' && !line.startsWith('#'))
@@ -188,7 +190,51 @@ async function readRepo($: $, path: string, arg: string, name: string, tracked?:
     splitFrom: from.isOk && from.out !== '' ? from.out : null,
     pr,
     warnings,
+    commit: sha.isOk ? sha.out : '',
+    remote: remote.isOk ? remote.out.replace(/\.git$/, '').toLowerCase() : '',
+    pinnedBy: null,
+    alsoAt: [],
   }
+}
+
+// The repo that pins a submodule: the deepest other submodule whose path holds
+// it, else the session's repo.
+function hostOf(sub: string, subs: string[], rootName: string) {
+  const parent = subs
+    .filter(other => other !== sub && sub.startsWith(`${other}/`))
+    .sort((a, b) => b.length - a.length)[0]
+
+  return parent === undefined ? rootName : lastSegment(parent)
+}
+
+// Checkouts of the same remote collapse into the first (shallowest) one when
+// they match it exactly: clean, same branch, same commit, nothing to flag.
+// Any that differ keep a row of their own, labelled with the repo that pins
+// them, as does the first.
+function consolidate(list: GitRepo[], hosts: Map<string, string>, root: string) {
+  const shown: GitRepo[] = []
+  for (const repo of list) {
+    const first = repo.remote === '' ? undefined : shown.find(other => other.remote === repo.remote)
+    if (first === undefined) {
+      shown.push(repo)
+      continue
+    }
+    const isSame =
+      repo.changed === 0 &&
+      repo.ahead === 0 &&
+      !repo.isParked &&
+      repo.warnings.length === 0 &&
+      repo.branch === first.branch &&
+      repo.commit === first.commit
+    if (isSame) {
+      first.alsoAt.push(repo.path.slice(root.length + 1))
+    } else {
+      first.pinnedBy = hosts.get(first.path) ?? null
+      shown.push({ ...repo, pinnedBy: hosts.get(repo.path) ?? null })
+    }
+  }
+
+  return shown
 }
 
 let isRefreshing = false
@@ -230,7 +276,9 @@ async function refresh($: $): Promise<void> {
         ),
       ),
     ])
-    await update($, repos, () => list)
+    const hosts = new Map(subs.map(sub => [`${root}/${sub}`, hostOf(sub, subs, lastSegment(root))]))
+    const shown = consolidate(list, hosts, root)
+    await update($, repos, () => shown)
     await update($, problem, () => '')
   } finally {
     isRefreshing = false
@@ -393,7 +441,8 @@ export const register: Register = on => {
         {list.map(repo => (
           <Box key={repo.path} flexDirection="column">
             <Text>
-              <Text bold>{repo.name}</Text> · <Text color="suggestion">{repo.branch ?? 'detached'}</Text> ·{' '}
+              <Text bold>{repo.name}</Text>
+              {repo.pinnedBy !== null && <Text dimColor> in {repo.pinnedBy}</Text>} · <Text color="suggestion">{repo.branch ?? 'detached'}</Text> ·{' '}
               <Text color={repo.changed > 0 || repo.ahead > 0 ? 'warning' : 'subtle'}>{summary(repo)}</Text>
               {repo.splitFrom !== null && <Text dimColor> · split from {repo.splitFrom}</Text>}
             </Text>
@@ -403,6 +452,11 @@ export const register: Register = on => {
                 <Text color={repo.pr.state === 'open' ? 'success' : 'subtle'}> · {repo.pr.state}</Text>
               </Text>
             )}
+            {repo.alsoAt.map(path => (
+              <Text key={path} dimColor>
+                also at {path} · same commit
+              </Text>
+            ))}
             {repo.isParked && <Text color="warning">edits parked by a split</Text>}
             {repo.warnings.map(warning => (
               <Text color="warning">{warning}</Text>
