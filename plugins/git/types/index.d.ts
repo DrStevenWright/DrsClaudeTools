@@ -42,7 +42,7 @@ export type GitRepo = {
   remote: string
   /** For a checkout of a remote that has another row too, the repo that pins it; null otherwise. */
   pinnedBy: string | null
-  /** Paths, relative to the session's repo, of other checkouts of the same remote that match this one exactly. */
+  /** Paths, relative to the session's repo, of other checkouts of the same remote that match this one, with ` (detached)` after one with no branch. */
   alsoAt: string[]
 }
 

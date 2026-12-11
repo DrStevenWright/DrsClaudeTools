@@ -208,9 +208,10 @@ function hostOf(sub: string, subs: string[], rootName: string) {
 }
 
 // Checkouts of the same remote collapse into the first (shallowest) one when
-// they match it exactly: clean, same branch, same commit, nothing to flag.
-// Any that differ keep a row of their own, labelled with the repo that pins
-// them, as does the first.
+// they match it: clean, same commit, nothing to flag, and on the same branch
+// or detached (as `git submodule update` leaves a checkout). Any that differ
+// keep a row of their own, labelled with the repo that pins them, as does the
+// first.
 function consolidate(list: GitRepo[], hosts: Map<string, string>, root: string) {
   const shown: GitRepo[] = []
   for (const repo of list) {
@@ -224,10 +225,11 @@ function consolidate(list: GitRepo[], hosts: Map<string, string>, root: string) 
       repo.ahead === 0 &&
       !repo.isParked &&
       repo.warnings.length === 0 &&
-      repo.branch === first.branch &&
+      (repo.branch === first.branch || repo.branch === null) &&
       repo.commit === first.commit
     if (isSame) {
-      first.alsoAt.push(repo.path.slice(root.length + 1))
+      const path = repo.path.slice(root.length + 1)
+      first.alsoAt.push(repo.branch === null && first.branch !== null ? `${path} (detached)` : path)
     } else {
       first.pinnedBy = hosts.get(first.path) ?? null
       shown.push({ ...repo, pinnedBy: hosts.get(repo.path) ?? null })
