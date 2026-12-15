@@ -44,6 +44,8 @@ export type GitRepo = {
   pinnedBy: string | null
   /** Paths, relative to the session's repo, of other checkouts of the same remote that match this one, with ` (detached)` after one with no branch. */
   alsoAt: string[]
+  /** For a checkout shown beside a newer one of the same remote: how many commits behind it is, and the repo that pins the newer one. */
+  behindCopy: { count: number; host: string } | null
 }
 
 declare module 'claude-code' {
