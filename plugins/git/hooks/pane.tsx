@@ -17,7 +17,7 @@ const REFRESH_MS = 15000
 const PR_TTL_MS = 60000
 
 const repos = atom({ plugin: 'git', key: 'repos' } as const, [] as GitRepo[], {
-  shape: 'repos-5',
+  shape: 'repos-6',
 })
 const busy = atom({ plugin: 'git', key: 'busy' } as const, '')
 const problem = atom({ plugin: 'git', key: 'problem' } as const, '')
@@ -194,6 +194,32 @@ async function readRepo($: $, path: string, arg: string, name: string, tracked?:
     remote: remote.isOk ? remote.out.replace(/\.git$/, '').toLowerCase() : '',
     pinnedBy: null,
     alsoAt: [],
+    behindCopy: null,
+  }
+}
+
+// Among rows that are checkouts of the same remote, mark each one whose commit
+// is an ancestor of another's with how far behind it is. The check runs in
+// the newer checkout, which holds both commits; diverged copies get no mark.
+async function markOlderCopies($: $, shown: GitRepo[]) {
+  for (const older of shown) {
+    if (older.remote === '' || older.commit === '') {
+      continue
+    }
+    for (const newer of shown) {
+      if (newer === older || newer.remote !== older.remote || newer.commit === older.commit) {
+        continue
+      }
+      const isAncestor = await git($, ['merge-base', '--is-ancestor', older.commit, newer.commit], newer.path)
+      if (!isAncestor.isOk) {
+        continue
+      }
+      const count = await git($, ['rev-list', '--count', `${older.commit}..${newer.commit}`], newer.path)
+      const behind = count.isOk ? Number(count.out) || 0 : 0
+      if (behind > (older.behindCopy?.count ?? 0)) {
+        older.behindCopy = { count: behind, host: newer.pinnedBy ?? newer.name }
+      }
+    }
   }
 }
 
@@ -280,6 +306,7 @@ async function refresh($: $): Promise<void> {
     ])
     const hosts = new Map(subs.map(sub => [`${root}/${sub}`, hostOf(sub, subs, lastSegment(root))]))
     const shown = consolidate(list, hosts, root)
+    await markOlderCopies($, shown)
     await update($, repos, () => shown)
     await update($, problem, () => '')
   } finally {
@@ -446,6 +473,13 @@ export const register: Register = on => {
               <Text bold>{repo.name}</Text>
               {repo.pinnedBy !== null && <Text dimColor> in {repo.pinnedBy}</Text>} · <Text color="suggestion">{repo.branch ?? 'detached'}</Text> ·{' '}
               <Text color={repo.changed > 0 || repo.ahead > 0 ? 'warning' : 'subtle'}>{summary(repo)}</Text>
+              {repo.behindCopy !== null && (
+                <Text color="warning">
+                  {' '}
+                  · {repo.behindCopy.count} commit{repo.behindCopy.count === 1 ? '' : 's'} behind the copy in{' '}
+                  {repo.behindCopy.host}
+                </Text>
+              )}
               {repo.splitFrom !== null && <Text dimColor> · split from {repo.splitFrom}</Text>}
             </Text>
             {repo.pr !== null && (
