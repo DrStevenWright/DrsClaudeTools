@@ -72,7 +72,7 @@ In Claude's desktop app, the right-click menu has a single Git row: "Open Git to
 
 The plugin's default rules are in [`shared/defaults.md`](shared/defaults.md), detailing conventions for branch names, commit descriptions, PR titles and descriptions, merge policies and safety rules (e.g. no force-push, `--ff-only` pulls).
 
-A repository can add its own rules by linking a git workflow document from its `CLAUDE.md`, for example ``Follow [`Docs/GitWorkflow.md`](Docs/GitWorkflow.md)``. Project-specific workflows will override the default rules wherever they differ. However, it is advised that a project's GitWorkflow.md should not assume the existence of this plugin. Its rules should stand alone without depending on the defaults. Workflow documents can also state, in plain prose:
+A repository can add its own rules by linking a git workflow document from the `AGENTS.md` or `CLAUDE.md` in its root, for example ``Follow [`Docs/GitWorkflow.md`](Docs/GitWorkflow.md)``. The commands look in `AGENTS.md` first, and in `CLAUDE.md` if that has no such link. Project-specific workflows will override the default rules wherever they differ. However, it is advised that a project's GitWorkflow.md should not assume the existence of this plugin. Its rules should stand alone without depending on the defaults. Workflow documents can also state, in plain prose:
 
 - how to choose a repository when several have changes
 - checks to run before committing or publishing

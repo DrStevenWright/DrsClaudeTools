@@ -28,7 +28,7 @@ Running a command is the user's explicit request to stage, commit, push or delet
 ## 3. Load the rules
 
 1. Read `${CLAUDE_PLUGIN_ROOT}/shared/defaults.md`.
-2. Read `<R>/CLAUDE.md`, if it exists. If it links a git workflow document (link text or file name mentions git workflow, e.g. `Docs/GitWorkflow.md`), read that file, resolving the link relative to `CLAUDE.md`.
+2. Read `<R>/AGENTS.md`, if it exists. If it links a git workflow document (link text or file name mentions git workflow, e.g. `Docs/GitWorkflow.md`), read that file, resolving the link relative to `<R>`. If there is no `AGENTS.md`, or it links no such document, do the same with `<R>/CLAUDE.md`.
 3. If a workflow document says it follows or builds on another git workflow document and links it (e.g. a shared `Docs/Conventions/GitWorkflow.md`), read that one too, resolving the link relative to the document that contains it. Follow such links up to three levels deep, and never read a file twice. Each document overrides the one it builds on where they differ, and adds to it otherwise.
 4. The repo's rules override the defaults where they differ and add to them otherwise. Your global CLAUDE.md preferences apply on top, and the user's hint applies on top of everything.
 5. If no workflow document was found, add `· no workflow rules, using defaults` to the report line.
