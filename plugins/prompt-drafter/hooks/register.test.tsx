@@ -1,3 +1,4 @@
+import type { FsEntry, On, SessionInfo } from 'claude-code'
 import { expect, mock, test } from 'claude-code/testing'
 
 const PANE = {
@@ -13,6 +14,35 @@ const PANE = {
     view: {},
   },
 } as const
+
+// The session a test runs in, and a store it can look into. `session.id` may be
+// changed under way, as /clear does.
+function world(on: On, stored: Record<string, unknown> = {}) {
+  const session = { id: 'a', stored }
+  on('session.id', () => ({ value: session.id }))
+  on('session.info', () => ({
+    value: { transcriptPath: transcriptOf(session.id) } as SessionInfo,
+  }))
+  on('store.get', (_, e) => ({ value: stored[e.key] }))
+  on('store.keys', () => ({ value: Object.keys(stored) }))
+  on('store.set', (_, e) => {
+    stored[e.key] = e.value
+    return { value: undefined }
+  })
+  on('store.delete', (_, e) => {
+    delete stored[e.key]
+    return { value: undefined }
+  })
+  on('command.register', () => ({ value: { command: 'draft' } }))
+  on('session.start', (_, e) => ({ cwd: e.cwd }))
+  return session
+}
+const transcriptOf = (id: string) => `C:\\projects\\one\\${id}.jsonl`
+const saved = (id: string, text: string) => ({ text, savedAt: 0, transcript: transcriptOf(id) })
+const textOf = (value: unknown) => (value as { text: string } | undefined)?.text
+const DAY = 24 * 60 * 60 * 1000
+const folder = (name: string) => ({ name, kind: 'dir', size: 0, mtimeMs: 0, isLink: false }) as FsEntry
+const START = { cwd: '/', surface: 'desktop', isInteractive: true } as const
 
 // The parts of a mounted drawing the helpers use, on any surface.
 type Mounted = {
@@ -39,7 +69,7 @@ async function preview(ui: Mounted) {
 const tab = (ui: Mounted, mode: 'write' | 'preview' | 'split') => ui.press({ key: `tab-${mode}` })
 
 test('Write is the default: the editor fills the pane and nothing else scrolls', async ($, on) => {
-  mock.store(on)
+  world(on)
   const clock = mock.clock(on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
@@ -52,7 +82,7 @@ test('Write is the default: the editor fills the pane and nothing else scrolls',
 })
 
 test('Preview shows what was just typed, and Write gets it back', async ($, on) => {
-  mock.store(on)
+  world(on)
   mock.clock(on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
@@ -67,10 +97,9 @@ test('Preview shows what was just typed, and Write gets it back', async ($, on) 
 })
 
 test('the tab chosen is remembered for later sessions', async ($, on) => {
-  mock.store(on, { mode: 'preview' })
-  on('command.register', () => ({ value: { command: 'draft' } }))
-  on('session.start', (_, e) => ({ cwd: e.cwd }))
-  await $.session.start({ cwd: '/', surface: 'desktop', isInteractive: true })
+  world(on, { mode: 'preview' })
+  mock.clock(on)
+  await $.session.start(START)
 
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   expect(await ui.find({ type: 'Input' })).toBeUndefined()
@@ -78,7 +107,7 @@ test('the tab chosen is remembered for later sessions', async ($, on) => {
 })
 
 test('Split: typing leaves the field alone; the preview catches up after a pause', async ($, on) => {
-  mock.store(on)
+  world(on)
   const clock = mock.clock(on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await tab(ui, 'split')
@@ -101,7 +130,7 @@ test('Split: typing leaves the field alone; the preview catches up after a pause
 
 test('a toolbar button appends, send fills the prompt box', async ($, on) => {
   const fills: string[] = []
-  mock.store(on)
+  world(on)
   mock.clock(on)
   on('prompt.fill', (_, e) => {
     fills.push(e.text)
@@ -135,7 +164,7 @@ test('a toolbar button appends, send fills the prompt box', async ($, on) => {
 })
 
 test('Clear empties a field that was only typed into', async ($, on) => {
-  mock.store(on)
+  world(on)
   mock.clock(on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
 
@@ -150,7 +179,7 @@ test('Clear empties a field that was only typed into', async ($, on) => {
 })
 
 test('the Quote button starts a quoted line', async ($, on) => {
-  mock.store(on)
+  world(on)
   mock.clock(on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await tab(ui, 'split')
@@ -172,7 +201,7 @@ test('the Quote button starts a quoted line', async ($, on) => {
 })
 
 test('the List button continues the numbering of the list above it', async ($, on) => {
-  mock.store(on)
+  world(on)
   mock.clock(on)
   const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
   await tab(ui, 'split')
@@ -198,6 +227,8 @@ const MENU = {
 
 test('the right-click menu offers to open the pane while it is closed', async ($, on) => {
   const opened: string[] = []
+  world(on)
+  mock.clock(on)
   type Pane = { id: string; title: string; isShown: boolean; isFocused: boolean; isPlaced: boolean }
   let panes: Pane[] = []
   on('ui.panes', () => ({ value: panes }))
@@ -234,12 +265,7 @@ test('the right-click menu also offers the pane while it is hidden', async ($, o
 })
 
 test('Close saves what was typed and closes the pane', async ($, on) => {
-  const stored: Record<string, unknown> = {}
-  on('store.get', (_, e) => ({ value: stored[e.key] }))
-  on('store.set', (_, e) => {
-    stored[e.key] = e.value
-    return { value: undefined }
-  })
+  const { stored } = world(on)
   mock.clock(on)
   const closed: string[] = []
   on('ui.close', (_, e) => {
@@ -252,12 +278,12 @@ test('Close saves what was typed and closes the pane', async ($, on) => {
   await ui.press({ key: 'close' })
 
   expect(closed).toEqual(['prompt-drafter'])
-  expect(stored.draft).toBe('Unsaved words')
+  expect(textOf(stored['draft:a'])).toBe('Unsaved words')
   await ui.unmount()
 })
 
 test('the pane and /draft show the installed version from plugin.json', async ($, on) => {
-  mock.store(on)
+  world(on)
   mock.clock(on)
   // The path comes with the platform's separators, so match either.
   on('fs.read', (_, e) => ({
@@ -280,4 +306,135 @@ test('the pane and /draft show the installed version from plugin.json', async ($
     presentation: { isFullscreen: false, columns: 100 },
   })
   expect(ran.text).toBe('Prompt draft pane opened (v9.8.7).')
+})
+
+test('a resumed session gets its own draft back, not another one', async ($, on) => {
+  world(on, { 'draft:a': saved('a', 'Mine'), 'draft:b': saved('b', 'Theirs') })
+  mock.clock(on)
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await editor(ui)).props.value).toBe('Mine')
+  await ui.unmount()
+})
+
+test('a new session starts empty', async ($, on) => {
+  world(on, { 'draft:b': saved('b', 'Theirs') })
+  mock.clock(on)
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await editor(ui)).props.value).toBe('')
+  await ui.unmount()
+})
+
+test('typing saves this draft and leaves the others alone; Clear removes it', async ($, on) => {
+  const { stored } = world(on, { 'draft:b': saved('b', 'Theirs') })
+  const clock = mock.clock(on)
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await type(ui, 'Mine')
+  await clock.advance(500)
+  expect(textOf(stored['draft:a'])).toBe('Mine')
+  expect(textOf(stored['draft:b'])).toBe('Theirs')
+
+  await ui.press({ key: 'clear' })
+  expect(Object.keys(stored)).toEqual(['draft:b'])
+  await ui.unmount()
+})
+
+test('the draft 1.0.0 shared goes to the first session with an empty editor', async ($, on) => {
+  const { stored } = world(on, { draft: 'From 1.0.0' })
+  mock.clock(on)
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  expect((await editor(ui)).props.value).toBe('From 1.0.0')
+  expect(Object.keys(stored)).toEqual(['draft:a'])
+  await ui.unmount()
+})
+
+test('the draft 1.0.0 shared does not replace a draft the session has', async ($, on) => {
+  const { stored } = world(on, { draft: 'From 1.0.0', 'draft:a': saved('a', 'Mine') })
+  mock.clock(on)
+  await $.session.start(START)
+
+  expect(stored).toEqual({ draft: 'From 1.0.0', 'draft:a': saved('a', 'Mine') })
+})
+
+test('/clear keeps the draft on screen and moves it to the new session', async ($, on) => {
+  const session = world(on)
+  const clock = mock.clock(on)
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  await type(ui, 'Before')
+  await clock.advance(500)
+  session.id = 'b'
+  await type(ui, 'Before and after')
+  await clock.advance(500)
+
+  expect(Object.keys(session.stored)).toEqual(['draft:b'])
+  expect(textOf(session.stored['draft:b'])).toBe('Before and after')
+  await ui.unmount()
+})
+
+test('resuming another session in the same window swaps the drafts', async ($, on) => {
+  const session = world(on, { 'draft:b': saved('b', 'Theirs') })
+  mock.clock(on)
+  on('session.end', (_, e) => ({ sessionId: e.sessionId }))
+  // The kit lets no test hook answer that a session was loaded, only a skip, so
+  // the swap is the changed id.
+  on('session.load', () => {
+    session.id = 'b'
+    return { skip: 'test' }
+  })
+  await $.session.start(START)
+
+  const ui = await $.ui.mount({ ...PANE, surface: 'desktop' })
+  // Not yet saved when the session ends.
+  await type(ui, 'Mine')
+  await $.session.end({ reason: 'resume', sessionId: 'a', resume: { id: 'a' } })
+  await $.session.load({ id: 'b' })
+
+  expect((await editor(ui)).props.value).toBe('Theirs')
+  expect(textOf(session.stored['draft:a'])).toBe('Mine')
+  expect(textOf(session.stored['draft:b'])).toBe('Theirs')
+  await ui.unmount()
+})
+
+test('the drafts of deleted sessions go; those of existing ones stay', async ($, on) => {
+  const { stored } = world(on, {
+    'draft:kept': saved('kept', 'Its transcript is there'),
+    'draft:moved': saved('moved', 'Its transcript is in another folder'),
+    'draft:gone': saved('gone', 'Its session was deleted'),
+    'draft:new': { ...saved('new', 'No prompt sent yet'), savedAt: DAY },
+    'draft:none': { ...saved('none', 'Keeps no transcript'), transcript: '' },
+  })
+  const clock = mock.clock(on)
+  await clock.advance(DAY + 1000)
+  on('fs.list', (_, e) => ({
+    value: e.path === 'C:\\projects' ? [folder('one'), folder('two')] : [],
+  }))
+  on('fs.exists', (_, e) => ({
+    // The path comes with the platform's separators, so compare without them.
+    value: /\bone\Wkept\.jsonl$|\btwo\Wmoved\.jsonl$/.test(e.path),
+  }))
+  await $.session.start(START)
+
+  expect(Object.keys(stored)).toEqual(['draft:kept', 'draft:moved', 'draft:new', 'draft:none'])
+})
+
+test('no draft goes when the transcripts cannot be read', async ($, on) => {
+  const { stored } = world(on, { 'draft:b': saved('b', 'Theirs') })
+  const clock = mock.clock(on)
+  await clock.advance(2 * DAY)
+  on('fs.exists', () => ({ value: false }))
+  on('fs.list', () => {
+    throw new Error('unreadable')
+  })
+  await $.session.start(START)
+
+  expect(Object.keys(stored)).toEqual(['draft:b'])
 })

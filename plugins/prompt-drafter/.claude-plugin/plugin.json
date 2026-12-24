@@ -1,6 +1,6 @@
 {
   "name": "prompt-drafter",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Side pane for drafting and formatting prompts before sending them to the prompt box.",
   "author": { "name": "DrStevenWright" },
   "license": "MIT",

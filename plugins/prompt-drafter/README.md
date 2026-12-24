@@ -28,7 +28,7 @@ Choose the **user** scope to have the drafter in every session.
 4. **Check it** on the **Preview** tab, or use **Split** to see the preview alongside the draft.
 5. **Send it.** **Send to prompt box** moves the draft into the normal message box and clears the pane. Review it there and press Enter to send it to Claude.
 
-Your draft is saved as you type and comes back in later sessions, so you can close the pane and return to it. The **✕ Close** button, as you would expect, closes the pane. (Hiding the side panel only hides the pane and does not close it.)
+Your draft is saved as you type, so you can close the pane and return to it. Each session has its own draft, which comes back when you resume that session. A new session starts empty. When you delete a session, its draft is deleted too, the next time a session starts (drafts less than a day old wait until later). The **✕ Close** button, as you would expect, closes the pane. (Hiding the side panel only hides the pane and does not close it.)
 
 ## Draft pane at a glance
 
@@ -80,7 +80,6 @@ These come from the limitations of Claude's mod API at the time of writing:
 - **Lists don't continue automatically.** Shift+Enter after a list item gives a plain new line; type the next `- ` yourself or press the button. Continuing lists while typing was tried and removed, because rewriting the text while you type made the cursor jump and missed some keystrokes.
 - **The Save button beside the editor takes some width.** It's drawn by Claude Code to show what Enter does. A mod can only change its wording, not move or hide it.
 - **Split mode can make the pane scroll.** With a long draft the preview makes the pane taller than its window, so the mouse wheel may scroll the pane instead of the editor. Use the Write tab for long drafts.
-- **One draft at a time.** There's a single saved draft, shared by all sessions. Two sessions drafting at once overwrite each other's saved copy.
 
 ## Development
 

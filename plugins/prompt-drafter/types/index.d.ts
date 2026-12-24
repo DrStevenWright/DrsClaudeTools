@@ -5,6 +5,7 @@ declare module 'claude-code' {
     'prompt-drafter': {
       draft: string
       field: { text: string; gen: number }
+      owner: string
       mode: DraftMode
       paneChanges: number
     }

@@ -4,7 +4,13 @@ import type { EngineInterface, Register } from 'claude-code'
 import type { DraftMode } from '../types'
 
 const PANE = 'prompt-drafter'
-const STORE_KEY = 'draft'
+// Each session's draft is stored under its own key: this prefix, then its id.
+const DRAFT_PREFIX = 'draft:'
+// Up to 1.0.0 one draft, a plain string under this key, served every session.
+const SHARED_STORE_KEY = 'draft'
+// How long a draft is safe from the clean-up. A session has no transcript until
+// its first prompt, so a young draft without one may well be in use.
+const CLEAN_UP_AFTER_MS = 24 * 60 * 60 * 1000
 const MODE_STORE_KEY = 'mode'
 // How long typing must pause before the preview (and saved draft) catch up.
 const PREVIEW_DELAY_MS = 400
@@ -32,7 +38,7 @@ async function loadVersion($: EngineInterface): Promise<string | undefined> {
 }
 
 // The draft as the preview and the saved copy know it; mirrored to $.store so
-// it survives restarts. Typing reaches it only after a pause.
+// it comes back when the session is resumed. Typing reaches it after a pause.
 const draft = atom({ plugin: 'prompt-drafter', key: 'draft' } as const, '')
 // What the editor field is drawn holding. It changes only when the mod itself
 // sets the text (a button, Clear, Send, a tab switch, a restored draft), never
@@ -40,6 +46,9 @@ const draft = atom({ plugin: 'prompt-drafter', key: 'draft' } as const, '')
 // `gen` gives the field a fresh key on each such change, so even the same text
 // (Clear on an unsaved draft) is drawn afresh.
 const field = atom({ plugin: 'prompt-drafter', key: 'field' } as const, { text: '', gen: 0 })
+// The session whose draft this is. /clear gives the conversation a new id with
+// the pane still open, and this is how the change is noticed.
+const owner = atom({ plugin: 'prompt-drafter', key: 'owner' } as const, '')
 // Write: the editor alone, filling the pane. Preview: the rendered draft
 // alone. Split: editor with the live preview below it (the pane may scroll).
 const mode = atom({ plugin: 'prompt-drafter', key: 'mode' } as const, 'write' as DraftMode)
@@ -87,6 +96,89 @@ function nextNumberedItem(text: string): string {
   return match ? `${match[1] ?? ''}${Number(match[2]) + 1}. ` : SNIPPETS.numbered
 }
 
+// `transcript` is the session's transcript file, '' where it keeps none.
+type SavedDraft = { text: string; savedAt: number; transcript: string }
+
+function isSavedDraft(value: unknown): value is SavedDraft {
+  const saved = value as Partial<SavedDraft> | null | undefined
+  return (
+    typeof saved?.text === 'string' &&
+    typeof saved.savedAt === 'number' &&
+    typeof saved.transcript === 'string'
+  )
+}
+
+async function writeDraft($: EngineInterface, id: string, text: string): Promise<void> {
+  if (text.trim().length === 0) {
+    await $.store.delete(DRAFT_PREFIX + id)
+    return
+  }
+  const { transcriptPath } = await $.session.info()
+  const saved: SavedDraft = { text, savedAt: await $.clock.now(), transcript: transcriptPath }
+  await $.store.set(DRAFT_PREFIX + id, saved)
+}
+
+// Whether a session's transcript is still there. Changing a session's folder
+// moves the file to another project's folder, so look in all of them.
+async function hasTranscript($: EngineInterface, id: string, transcript: string): Promise<boolean> {
+  if (await $.fs.exists(transcript)) return true
+  const projects = transcript.replace(/[\\/][^\\/]+[\\/][^\\/]+$/, '')
+  for (const folder of await $.fs.list(projects)) {
+    if (await $.fs.exists(`${projects}/${folder.name}/${id}.jsonl`)) return true
+  }
+  return false
+}
+
+// Delete the drafts of deleted sessions: those whose transcript is gone. When
+// in doubt (no transcript kept, a folder that can't be read) the draft stays.
+async function cleanUpDrafts($: EngineInterface): Promise<void> {
+  const own = DRAFT_PREFIX + (await $.session.id())
+  const now = await $.clock.now()
+  for (const key of await $.store.keys()) {
+    if (!key.startsWith(DRAFT_PREFIX) || key === own) continue
+    const saved = await $.store.get(key)
+    if (!isSavedDraft(saved) || saved.transcript === '') continue
+    if (now - saved.savedAt < CLEAN_UP_AFTER_MS) continue
+    if (await hasTranscript($, key.slice(DRAFT_PREFIX.length), saved.transcript)) continue
+    await $.store.delete(key)
+  }
+}
+
+// Save the draft under this session's id. After a /clear that is a new id, and
+// the copy under the old one goes: the draft moved along with the person.
+async function saveDraft($: EngineInterface, text: string): Promise<void> {
+  const id = await $.session.id()
+  const previous = await read($, owner)
+  await writeDraft($, id, text)
+  if (previous === id) return
+  await update($, owner, () => id)
+  if (previous !== '') await $.store.delete(DRAFT_PREFIX + previous)
+}
+
+// Put a text in the draft and the field without saving it.
+async function showText($: EngineInterface, text: string): Promise<number> {
+  latest = text
+  typingToken++
+  await update($, draft, () => text)
+  const gen = (await read($, field)).gen + 1
+  await update($, field, () => ({ text, gen }))
+  return gen
+}
+
+// Bring the pane in line with the session it is in: show the draft saved for
+// it, or, with none saved, keep what is on screen (a /clear) and save it here.
+async function settleDraft($: EngineInterface): Promise<void> {
+  const id = await $.session.id()
+  if ((await read($, owner)) === id) return
+  const saved = await $.store.get(DRAFT_PREFIX + id)
+  if (isSavedDraft(saved)) {
+    await showText($, saved.text)
+    await update($, owner, () => id)
+  } else {
+    await saveDraft($, await currentText($))
+  }
+}
+
 const editorKey = (gen: number) => `editor-${gen}`
 
 async function currentText($: EngineInterface): Promise<string> {
@@ -103,7 +195,7 @@ function onTyped($: EngineInterface, value: string): void {
     .then(async () => {
       if (token !== typingToken) return
       await update($, draft, () => value)
-      await $.store.set(STORE_KEY, value)
+      await saveDraft($, value)
     })
     // A wait cut short (the mod reloading, the session ending) just drops it.
     .catch(() => undefined)
@@ -111,13 +203,8 @@ function onTyped($: EngineInterface, value: string): void {
 
 // The mod sets the text: redraw the field with it and put the focus back.
 async function setText($: EngineInterface, value: string): Promise<void> {
-  latest = value
-  typingToken++
-  await update($, draft, () => value)
-  const shown = await read($, field)
-  const gen = shown.gen + 1
-  await update($, field, () => ({ text: value, gen }))
-  await $.store.set(STORE_KEY, value)
+  const gen = await showText($, value)
+  await saveDraft($, value)
   void $.ui.focus({ requestId: PANE, key: editorKey(gen) }).catch(() => undefined)
 }
 
@@ -136,6 +223,8 @@ const paneChanges = atom({ plugin: 'prompt-drafter', key: 'paneChanges' } as con
 
 async function openPane($: EngineInterface): Promise<void> {
   await $.ui.open({ id: PANE, title: 'Prompt draft', focus: true })
+  // The pane opens even if the saved drafts can't be read.
+  await settleDraft($).catch(() => undefined)
   await update($, paneChanges, n => n + 1)
 }
 
@@ -155,7 +244,7 @@ async function closePane($: EngineInterface): Promise<void> {
   const text = await currentText($)
   typingToken++
   await update($, draft, () => text)
-  await $.store.set(STORE_KEY, text)
+  await saveDraft($, text)
   await $.ui.close({ id: PANE }).catch(() => undefined)
 }
 
@@ -171,24 +260,45 @@ export const register: Register = on => {
       description: 'Open the prompt drafting pane',
     })
 
-    // Restore the last saved draft into this session if it has none yet.
-    const saved = await $.store.get(STORE_KEY)
-    if (typeof saved === 'string' && saved.length > 0) {
-      const current = await read($, draft)
-      if (current.length === 0) await update($, draft, () => saved)
+    // This session's own draft, if it is a resumed one.
+    await settleDraft($)
+    // The one draft that 1.0.0 shared between sessions goes to the first session
+    // to start with an empty editor, so that it isn't lost.
+    const shared = await $.store.get(SHARED_STORE_KEY)
+    if (typeof shared === 'string') {
+      const now = await currentText($)
+      if (now.trim().length === 0 && shared.trim().length > 0) {
+        await showText($, shared)
+        await saveDraft($, shared)
+      }
+      if (now.trim().length === 0 || now === shared) await $.store.delete(SHARED_STORE_KEY)
     }
-    // A field never drawn from the draft yet (a new session, or a session
-    // whose draft predates the field) starts out holding the draft.
-    const shown = await read($, field)
-    const current = await read($, draft)
-    if (shown.gen === 0 && current.length > 0) {
-      await update($, field, () => ({ text: current, gen: 1 }))
-    }
+    await cleanUpDrafts($).catch(() => undefined)
     // The tab last chosen.
     const savedMode = await $.store.get(MODE_STORE_KEY)
     if (isMode(savedMode)) await update($, mode, () => savedMode)
 
     return next(e)
+  })
+
+  // Save what was typed in the last moments. Where another session takes this
+  // one's place in the same window, leave it an empty pane to fill.
+  on('session.end', async ($, e, next) => {
+    if (latest !== undefined) await writeDraft($, e.sessionId, latest)
+    if (e.reason === 'resume') {
+      await showText($, '')
+      await update($, owner, () => '')
+    }
+
+    return next(e)
+  })
+
+  // The conversation was swapped (resume, /clear, branch): follow it.
+  on('session.load', async ($, e, next) => {
+    const loaded = await next(e)
+    await settleDraft($).catch(() => undefined)
+
+    return loaded
   })
 
   on('command.run', { command: 'draft' }, async $ => {
