@@ -9,4 +9,4 @@ Guidance for AI assistants working in this repository, a marketplace of Claude C
 
 The shared conventions are [DevConventions](https://github.com/DrStevenWright/DevConventions), a submodule at `Conventions/`.
 
-- **Git:** [`Docs/GitWorkflow.md`](Docs/GitWorkflow.md), which builds on [`Conventions/GitWorkflow.md`](Conventions/GitWorkflow.md). In short: Conventional Commits with the plugin as the scope, no AI attribution, squash merges, and a new plugin version with every change to how a plugin works.
+- **Git:** [`ProjectRules/GitWorkflow.md`](ProjectRules/GitWorkflow.md), which builds on [`Conventions/GitWorkflow.md`](Conventions/GitWorkflow.md). In short: Conventional Commits with the plugin as the scope, no AI attribution, squash merges, and a new plugin version with every change to how a plugin works.
